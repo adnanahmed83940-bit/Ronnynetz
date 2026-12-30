@@ -55,11 +55,12 @@ jobs:
                   android:label="Unit Converter"
                   android:icon="@drawable/icon"
                   android:allowBackup="false"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  android:theme="@android:style/Theme.Material.NoActionBar">
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
-                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode"
+                      android:windowSoftInputMode="adjustResize">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
@@ -86,9 +87,13 @@ jobs:
 
           import android.app.Activity;
           import android.net.Uri;
+          import android.os.Build;
           import android.os.Bundle;
           import android.text.InputType;
+          import android.view.View;
           import android.view.inputmethod.EditorInfo;
+          import android.webkit.CookieManager;
+          import android.webkit.RenderProcessGoneDetail;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import android.widget.*;
@@ -97,6 +102,7 @@ jobs:
               // Type this number, then LONG-PRESS Convert
               private static final String CODE = "2580";
               private WebView web;
+              private View webScreen;
 
               @Override
               protected void onCreate(Bundle state) {
@@ -105,8 +111,6 @@ jobs:
               }
 
               private void showConverter() {
-                  if (web != null) { web.destroy(); web = null; }
-
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
                   root.setPadding(48, 96, 48, 48);
@@ -162,6 +166,8 @@ jobs:
               }
 
               private void showWeb() {
+                  if (webScreen != null) { setContentView(webScreen); return; }
+
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
 
@@ -175,7 +181,30 @@ jobs:
                   web = new WebView(this);
                   web.getSettings().setJavaScriptEnabled(true);
                   web.getSettings().setDomStorageEnabled(true);
-                  web.setWebViewClient(new WebViewClient());
+                  web.getSettings().setDatabaseEnabled(true);
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      web.getSettings().setAlgorithmicDarkeningAllowed(true);
+                  }
+                  CookieManager.getInstance().setAcceptCookie(true);
+                  CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
+                          if (url.startsWith("https://")) {
+                              getPreferences(MODE_PRIVATE).edit().putString("last", url).apply();
+                          }
+                      }
+
+                      // Rebuild cleanly if Android kills the page to free memory
+                      @Override
+                      public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                          web = null;
+                          webScreen = null;
+                          v.destroy();
+                          showConverter();
+                          return true;
+                      }
+                  });
 
                   bar.setOnEditorActionListener((v, action, event) -> {
                       String t = bar.getText().toString().trim();
@@ -193,21 +222,24 @@ jobs:
                   root.addView(bar);
                   root.addView(web, new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+                  webScreen = root;
                   setContentView(root);
+                  web.loadUrl(getPreferences(MODE_PRIVATE)
+                      .getString("last", "https://character.ai"));
               }
 
               @Override
               public void onBackPressed() {
-                  if (web == null) super.onBackPressed();
+                  if (web == null || !webScreen.isShown()) moveTaskToBack(true);
                   else if (web.canGoBack()) web.goBack();
                   else showConverter();
               }
 
-              // Leaving the app always returns it to the converter screen
+              // Save the login whenever the app goes to the background
               @Override
-              protected void onStop() {
-                  super.onStop();
-                  if (web != null) showConverter();
+              protected void onPause() {
+                  super.onPause();
+                  CookieManager.getInstance().flush();
               }
           }
           EOF
