@@ -1,1 +1,255 @@
+name: Build Unit Converter
 
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/com/handy/unitkit app/src/main/res/drawable
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "UnitConverter"
+          include ':app'
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+              namespace 'com.handy.unitkit'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.handy.unitkit'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application
+                  android:label="Unit Converter"
+                  android:icon="@drawable/icon"
+                  android:allowBackup="false"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/drawable/icon.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp" android:height="48dp"
+              android:viewportWidth="48" android:viewportHeight="48">
+              <path android:fillColor="#00796B" android:pathData="M4,4h40v40h-40z"/>
+              <path android:fillColor="#FFFFFF"
+                  android:pathData="M10,16h20v-5l10,8l-10,8v-5h-20z"/>
+              <path android:fillColor="#B2DFDB"
+                  android:pathData="M38,32h-20v-4l-9,7l9,7v-4h20z"/>
+          </vector>
+          EOF
+
+          cat > app/src/main/java/com/handy/unitkit/MainActivity.java <<'EOF'
+          package com.handy.unitkit;
+
+          import android.app.Activity;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.text.InputType;
+          import android.view.View;
+          import android.view.inputmethod.EditorInfo;
+          import android.webkit.CookieManager;
+          import android.webkit.RenderProcessGoneDetail;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.*;
+
+          public class MainActivity extends Activity {
+              // Type this number, then LONG-PRESS Convert
+              private static final String CODE = "2580";
+              private WebView web;
+              private View webScreen;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  showConverter();
+              }
+
+              private void showConverter() {
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setPadding(48, 96, 48, 48);
+
+                  TextView title = new TextView(this);
+                  title.setText("Unit Converter");
+                  title.setTextSize(28);
+
+                  Spinner type = new Spinner(this);
+                  type.setAdapter(new ArrayAdapter<>(this,
+                      android.R.layout.simple_spinner_dropdown_item,
+                      new String[]{"Kilometres to miles", "Kilograms to pounds",
+                                   "Celsius to Fahrenheit", "Litres to US gallons"}));
+
+                  EditText input = new EditText(this);
+                  input.setHint("Enter value");
+                  input.setInputType(InputType.TYPE_CLASS_NUMBER
+                      | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                      | InputType.TYPE_NUMBER_FLAG_SIGNED);
+
+                  Button convert = new Button(this);
+                  convert.setText("Convert");
+
+                  TextView result = new TextView(this);
+                  result.setTextSize(24);
+
+                  convert.setOnClickListener(v -> {
+                      try {
+                          double x = Double.parseDouble(input.getText().toString());
+                          int i = type.getSelectedItemPosition();
+                          double y = i == 0 ? x * 0.621371
+                                   : i == 1 ? x * 2.204623
+                                   : i == 2 ? x * 9 / 5 + 32
+                                   : x * 0.264172;
+                          result.setText(String.format("%.3f", y));
+                      } catch (NumberFormatException e) {
+                          result.setText("Enter a number");
+                      }
+                  });
+
+                  convert.setOnLongClickListener(v -> {
+                      if (!input.getText().toString().equals(CODE)) return false;
+                      showWeb();
+                      return true;
+                  });
+
+                  root.addView(title);
+                  root.addView(type);
+                  root.addView(input);
+                  root.addView(convert);
+                  root.addView(result);
+                  setContentView(root);
+              }
+
+              private void showWeb() {
+                  if (webScreen != null) { setContentView(webScreen); return; }
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+
+                  EditText bar = new EditText(this);
+                  bar.setHint("Value");
+                  bar.setSingleLine(true);
+                  bar.setInputType(InputType.TYPE_CLASS_TEXT
+                      | InputType.TYPE_TEXT_VARIATION_URI);
+                  bar.setImeOptions(EditorInfo.IME_ACTION_GO);
+
+                  web = new WebView(this);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  web.getSettings().setDatabaseEnabled(true);
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      web.getSettings().setAlgorithmicDarkeningAllowed(true);
+                  }
+                  CookieManager.getInstance().setAcceptCookie(true);
+                  CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
+                          if (url.startsWith("https://")) {
+                              getPreferences(MODE_PRIVATE).edit().putString("last", url).apply();
+                          }
+                      }
+
+                      // Rebuild cleanly if Android kills the page to free memory
+                      @Override
+                      public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                          web = null;
+                          webScreen = null;
+                          v.destroy();
+                          showConverter();
+                          return true;
+                      }
+                  });
+
+                  bar.setOnEditorActionListener((v, action, event) -> {
+                      String t = bar.getText().toString().trim();
+                      if (t.isEmpty()) return true;
+                      if (!t.contains(".") || t.contains(" ")) {
+                          t = "https://duckduckgo.com/?q=" + Uri.encode(t);
+                      } else if (!t.startsWith("http")) {
+                          t = "https://" + t;
+                      }
+                      web.loadUrl(t);
+                      web.requestFocus();
+                      return true;
+                  });
+
+                  root.addView(bar);
+                  root.addView(web, new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+                  webScreen = root;
+                  setContentView(root);
+                  web.loadUrl(getPreferences(MODE_PRIVATE)
+                      .getString("last", "https://character.ai"));
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web == null || !webScreen.isShown()) moveTaskToBack(true);
+                  else if (web.canGoBack()) web.goBack();
+                  else showConverter();
+              }
+
+              // Save the login whenever the app goes to the background
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  CookieManager.getInstance().flush();
+              }
+          }
+          EOF
+
+      - name: Build APK
+        run: |
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk UnitConverter.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UnitConverter
+          path: UnitConverter.apk
