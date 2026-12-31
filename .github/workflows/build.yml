@@ -42,8 +42,8 @@ jobs:
                   applicationId 'com.handy.unitkit'
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '1.1'
               }
           }
           EOF
@@ -86,14 +86,19 @@ jobs:
           package com.handy.unitkit;
 
           import android.app.Activity;
+          import android.content.pm.ActivityInfo;
+          import android.graphics.Color;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
           import android.text.InputType;
           import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.WindowManager;
           import android.view.inputmethod.EditorInfo;
           import android.webkit.CookieManager;
           import android.webkit.RenderProcessGoneDetail;
+          import android.webkit.WebChromeClient;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import android.widget.*;
@@ -103,6 +108,8 @@ jobs:
               private static final String CODE = "2580";
               private WebView web;
               private View webScreen;
+              private View videoView;
+              private WebChromeClient.CustomViewCallback videoCallback;
 
               @Override
               protected void onCreate(Bundle state) {
@@ -198,11 +205,34 @@ jobs:
                       // Rebuild cleanly if Android kills the page to free memory
                       @Override
                       public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                          exitVideo();
                           web = null;
                           webScreen = null;
                           v.destroy();
                           showConverter();
                           return true;
+                      }
+                  });
+
+                  // Full-screen video
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onShowCustomView(View view, CustomViewCallback callback) {
+                          if (videoView != null) { callback.onCustomViewHidden(); return; }
+                          videoView = view;
+                          videoCallback = callback;
+                          view.setBackgroundColor(Color.BLACK);
+                          ((ViewGroup) getWindow().getDecorView()).addView(view,
+                              new FrameLayout.LayoutParams(-1, -1));
+                          // Rotate with the phone, vertical or horizontal
+                          setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+                          getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                          hideBars();
+                      }
+
+                      @Override
+                      public void onHideCustomView() {
+                          exitVideo();
                       }
                   });
 
@@ -228,9 +258,34 @@ jobs:
                       .getString("last", "https://character.ai"));
               }
 
+              private void hideBars() {
+                  getWindow().getDecorView().setSystemUiVisibility(
+                      View.SYSTEM_UI_FLAG_FULLSCREEN
+                      | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                      | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+              }
+
+              private void exitVideo() {
+                  if (videoView == null) return;
+                  ((ViewGroup) getWindow().getDecorView()).removeView(videoView);
+                  videoView = null;
+                  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+                  getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                  videoCallback.onCustomViewHidden();
+                  videoCallback = null;
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus && videoView != null) hideBars();
+              }
+
               @Override
               public void onBackPressed() {
-                  if (web == null || !webScreen.isShown()) moveTaskToBack(true);
+                  if (videoView != null) exitVideo();
+                  else if (web == null || !webScreen.isShown()) moveTaskToBack(true);
                   else if (web.canGoBack()) web.goBack();
                   else showConverter();
               }
